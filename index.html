@@ -215,7 +215,7 @@ const firebaseConfig = {
 };
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut }
+import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, doc, getDoc, setDoc, deleteDoc, collection, onSnapshot }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
@@ -318,7 +318,7 @@ function renderInput(){
  renderSettings();
  $('gName').textContent=gname;
  const code=LS.get('aki.code.'+gid);
- $('inviteText').textContent=`ビジコンの予定合わせアプリに入ってね！\n${location.origin+location.pathname}\n合言葉：${code||'（グループを作った人に聞いてください）'}\n\nGoogleでログイン →「参加する」→ 合言葉を入力。ホーム画面に追加するとアプリみたいに使えるよ。`;
+ $('inviteText').textContent=`ビジコンの予定合わせアプリに入ってね！\n${location.origin+location.pathname}?openExternalBrowser=1\n合言葉：${code||'（グループを作った人に聞いてください）'}\n\nGoogleでログイン →「参加する」→ 合言葉を入力。ホーム画面に追加するとアプリみたいに使えるよ。`;
 }
 function renderSettings(){
  const td=$('termDates');
@@ -395,7 +395,10 @@ function showLogin(){
  gate(`<h1>みんなの空きチェック</h1><p>授業とバイトを入れるだけで、全員がそろう時間を自動で見つけます。</p><button class="big" id="gLogin">Googleでログイン</button><div class="err" id="gErr"></div>`);
  $('gLogin').onclick=async()=>{const prov=new GoogleAuthProvider();
   try{await signInWithPopup(auth,prov)}
-  catch(e){if(String(e.code).includes('popup-blocked')||String(e.code).includes('operation-not-supported'))await signInWithRedirect(auth,prov);else $('gErr').textContent=errMsg(e)}};
+  catch(e){const c=String(e.code||'');
+   if(c.includes('popup-blocked'))$('gErr').textContent='ログイン画面がブロックされました。もう一度押すか、SafariかChromeで開いてください。';
+   else if(c.includes('operation-not-supported')||c.includes('web-storage')||c.includes('internal'))$('gErr').textContent='このアプリの中のブラウザではログインできません。右上や下のメニューから「Safariで開く」「ブラウザで開く」を選んでください。';
+   else $('gErr').textContent=errMsg(e)}};
 }
 async function hashCode(code){
  const norm='akicheck:'+code.normalize('NFKC').trim().toLowerCase();
@@ -456,14 +459,26 @@ async function enterGroup(id){
 
 // ===== 起動 =====
 show('R');
+const UA=navigator.userAgent||'';
+const APP_URL=location.origin+location.pathname;
+// LINEのアプリ内ブラウザは、このパラメータを付けるとSafari/Chromeで開き直してくれる
+if(/\bLine\//i.test(UA)&&!/openExternalBrowser=1/.test(location.search)){location.replace(APP_URL+'?openExternalBrowser=1');}
+const IN_APP=/\bLine\/|FBAN|FBAV|Instagram|Twitter|TikTok|BytedanceWebview|musical_ly|KAKAOTALK|; wv\)/i.test(UA);
+function showInAppNotice(){
+ gate(`<h1>ブラウザで開いてね</h1><p>LINEやInstagramなどのアプリの中のブラウザでは、Googleログインができません。</p>
+  <p>画面のメニュー（右上の「…」や「⋮」など）から<b>「Safariで開く」</b>または<b>「ブラウザで開く」</b>を選んでください。</p>
+  <p>うまくいかないときは、下のURLをコピーして、SafariかChromeに貼り付けてください。</p>
+  <button class="big" id="gCopy">URLをコピー</button><div class="err" id="gErr"></div>
+  <p style="margin-top:12px;word-break:break-all">${esc(APP_URL)}</p>`);
+ $('gCopy').onclick=async()=>{try{await navigator.clipboard.writeText(APP_URL);$('gErr').style.color='#00a86b';$('gErr').textContent='コピーしました'}catch(e){$('gErr').textContent='コピーできませんでした。上のURLを長押ししてコピーしてください'}};
+}
 if(Object.values(firebaseConfig).some(v=>String(v).includes('PASTE_HERE'))){
  gate('<h1>設定がまだです</h1><p>index.html の上のほうにある firebaseConfig に、Firebaseの設定を貼り付けてください。</p>');
 }else{
  app=initializeApp(firebaseConfig);auth=getAuth(app);db=getFirestore(app);
- getRedirectResult(auth).catch(()=>{});
  onAuthStateChanged(auth,u=>{
   user=u;
-  if(!u){leaveView();showLogin();return}
+  if(!u){leaveView();if(IN_APP)showInAppNotice();else showLogin();return}
   const saved=LS.get('aki.gid');
   if(saved)enterGroup(saved).catch(()=>{LS.del('aki.gid');showGroupScreen()});
   else showGroupScreen();
